@@ -74,22 +74,50 @@ function getStatusLabel(summary: EpicSummary): string {
   return 'Backlog';
 }
 
+/**
+ * Derive a human-readable title from a story key (e.g. "6-1-card-modal-polish" → "Card modal polish").
+ * Used when epic data has no stories list but sprint development_status has story keys for that epic.
+ */
+function deriveTitleFromStoryKey(key: string): string {
+  const parts = key.split('-');
+  if (parts.length < 3) return key;
+  const titlePart = parts.slice(2).join(' ');
+  return titlePart.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function getStoriesForEpic(
   epicNum: number,
   epicsData: Epic[],
   developmentStatus: Record<string, DevelopmentStatusValue>
 ): (EpicStoryEntry & { resolvedStatus: StoryStatusValue })[] {
   const epic = epicsData.find((e) => e.number === epicNum);
-  if (!epic?.stories?.length) return [];
+  if (epic?.stories?.length) {
+    return epic.stories.map((story) => {
+      const raw = developmentStatus[story.key];
+      return {
+        ...story,
+        resolvedStatus:
+          (raw !== undefined && isStoryStatus(raw) ? raw : undefined) ?? story.status ?? 'backlog',
+      };
+    });
+  }
 
-  return epic.stories.map((story) => {
-    const raw = developmentStatus[story.key];
-    return {
-      ...story,
-      resolvedStatus:
-        (raw !== undefined && isStoryStatus(raw) ? raw : undefined) ?? story.status ?? 'backlog',
-    };
-  });
+  // Fallback: epic has no stories in parsed data but sprint may have story keys (e.g. 6-1-*, 6-2-*).
+  // Derive story list from development_status so the dashboard shows them instead of "No stories found".
+  const fallbackStories: (EpicStoryEntry & { resolvedStatus: StoryStatusValue })[] = [];
+  for (const [key, status] of Object.entries(developmentStatus)) {
+    if (!isStoryKey(key)) continue;
+    const keyEpicNum = parseInt(key.split('-')[0], 10);
+    if (keyEpicNum !== epicNum) continue;
+    const rawStatus = isStoryStatus(status) ? status : 'backlog';
+    fallbackStories.push({
+      key,
+      title: deriveTitleFromStoryKey(key),
+      resolvedStatus: rawStatus,
+    });
+  }
+  fallbackStories.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+  return fallbackStories;
 }
 
 function getStoryStatusLabel(status: StoryStatusValue): string {

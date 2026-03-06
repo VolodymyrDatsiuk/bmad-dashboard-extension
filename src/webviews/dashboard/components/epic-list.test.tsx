@@ -356,11 +356,33 @@ describe('EpicList expand/collapse', () => {
     expect(expandedPath).not.toBe(collapsedPath);
   });
 
-  test('empty state shown for epics with no stories', () => {
+  test('empty state shown for epics with no stories in data and no story keys in sprint', () => {
+    useDashboardStore.setState({
+      sprint: {
+        ...mockSprintStatus,
+        development_status: {
+          'epic-1': 'done',
+          'epic-2': 'in-progress',
+          'epic-3': 'backlog',
+          'epic-3-retrospective': 'optional',
+          // No 3-* story keys — epic 3 has no stories in sprint
+        },
+      },
+      epics: mockEpicsWithStories,
+    });
     render(<EpicList />);
-    // Epic 3 has no stories
+    showCompletedEpics();
     fireEvent.click(screen.getByText('Dashboard'));
     expect(screen.getByText('No stories found')).toBeInTheDocument();
+  });
+
+  test('epic with no stories in epic data but story keys in sprint shows derived stories', () => {
+    useDashboardStore.setState({ epics: mockEpicsWithStories });
+    render(<EpicList />);
+    // Epic 3 has stories: [] in data but 3-1-dashboard-store in development_status
+    fireEvent.click(screen.getByText('Dashboard'));
+    expect(screen.getByText('Dashboard Store')).toBeInTheDocument();
+    expect(screen.queryByText('No stories found')).not.toBeInTheDocument();
   });
 
   test('multiple epics can be expanded independently', () => {
@@ -463,15 +485,16 @@ describe('EpicList expand/collapse', () => {
     expect(storiesContainer).toHaveTextContent('In Progress');
   });
 
-  test('epic with stories in sprint status but none in epic data shows empty state', () => {
+  test('epic with stories in sprint status but none in epic data shows derived stories from sprint', () => {
+    useDashboardStore.setState({ epics: mockEpicsWithStories });
     // Epic 3 has '3-1-dashboard-store' in development_status but stories: [] in epic data
     render(<EpicList />);
     fireEvent.click(screen.getByText('Dashboard'));
-    // Summary shows 0/1 (from development_status count)
     const epic3 = screen.getByTestId('epic-item-3');
     expect(epic3).toHaveTextContent('0/1');
-    // But expanded story list shows empty state (from epic data)
-    expect(screen.getByText('No stories found')).toBeInTheDocument();
+    // Story list is derived from development_status when epic data has no stories
+    expect(screen.getByText('Dashboard Store')).toBeInTheDocument();
+    expect(screen.queryByText('No stories found')).not.toBeInTheDocument();
   });
 });
 
